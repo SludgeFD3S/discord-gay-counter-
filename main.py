@@ -23,10 +23,12 @@ if not TOKEN:
 
 JST = ZoneInfo("Asia/Tokyo")
 
+
 PATTERN = re.compile(
-    r"げ[\s\S]*?い|ゲ[ー〜～]*|げ[ー〜～]*|gay",
+    r"げ[\s\S]*?い|ゲ[ー〜～]+|げ[ー〜～]+|gay",
     re.IGNORECASE
 )
+
 
 # =========================
 # データベース
