@@ -191,7 +191,7 @@ async def on_message(message):
 
         # 投稿者への通知
         await message.reply(
-            f"🌈 **ゲイカウント！**\n"
+            f"🌈 **ゲイ🫵**\n"
             f"{message.author.display_name} さん +{amount}回！\n"
             f"現在の累計：**{total}回**",
             mention_author=False
@@ -233,7 +233,7 @@ async def gaycount(interaction: discord.Interaction):
     count = get_count(interaction.user.id)
 
     embed = discord.Embed(
-        title="🌈 ゲイカウント",
+        title="🌈 ゲイ🫵",
         description=f"{interaction.user.mention} の累計",
         color=discord.Color.purple()
     )
@@ -253,7 +253,7 @@ async def gaycount(interaction: discord.Interaction):
 
 @bot.tree.command(
     name="gayranking",
-    description="ゲイカウントランキングTOP10"
+    description="ゲイランキングTOP10"
 )
 async def gayranking(interaction: discord.Interaction):
 
@@ -276,7 +276,7 @@ async def gayranking(interaction: discord.Interaction):
         )
 
     embed = discord.Embed(
-        title="🏆 ゲイカウントランキング",
+        title="🏆 ゲイランキング",
         description="\n".join(lines),
         color=discord.Color.gold()
     )
