@@ -25,11 +25,11 @@ JST = ZoneInfo("Asia/Tokyo")
 
 
 
+
 PATTERN = re.compile(
-    r"ゲイ|げい|げ\s+い|ゲー|gay",
+    r"ゲイ|げ[\s\S]*?い|ゲー|gay",
     re.IGNORECASE
 )
-
 
 
 # =========================
