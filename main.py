@@ -168,6 +168,7 @@ async def on_ready():
 # メッセージ監視・通知
 # =========================
 
+
 @bot.event
 async def on_message(message):
 
@@ -179,6 +180,7 @@ async def on_message(message):
 
     if amount > 0:
 
+        # メンションした側をカウント
         add_count(
             message.author.id,
             message.author.display_name,
@@ -187,22 +189,35 @@ async def on_message(message):
 
         total = get_count(message.author.id)
 
-        print(
-            f"{message.author} : +{amount} / 合計 {total}"
+        # 投稿者への通知
+        await message.reply(
+            f"🌈 **ゲイカウント！**\n"
+            f"{message.author.display_name} さん +{amount}回！\n"
+            f"現在の累計：**{total}回**",
+            mention_author=False
         )
 
-        # カウント通知
-        try:
-            await message.reply(
-                f"🌈 **ゲイカウント！**\n"
-                f"{message.author.display_name} さん +{amount}回！\n"
-                f"現在の累計：**{total}回**",
-                mention_author=False
+        # メンションされた側もカウント
+        for member in message.mentions:
+
+            if member.bot:
+                continue
+
+            add_count(
+                member.id,
+                member.display_name,
+                amount
             )
-        except discord.HTTPException as e:
-            print(f"通知送信エラー: {e}")
+
+            member_total = get_count(member.id)
+
+            await message.channel.send(
+                f"🌈 {member.mention} さんも +{amount}回！\n"
+                f"現在の累計：**{member_total}回**"
+            )
 
     await bot.process_commands(message)
+
 
 
 # =========================
