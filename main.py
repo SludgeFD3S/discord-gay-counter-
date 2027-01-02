@@ -514,7 +514,8 @@ async def before_automatic_ranking():
 @bot.event
 async def on_ready():
 
-    print("===== ON_READY 実行確認 =====")
+    print("① on_ready開始")
+
     print(f"Bot起動完了: {bot.user}")
 
     if not automatic_ranking.is_running():
@@ -522,13 +523,13 @@ async def on_ready():
         print("自動ランキング機能を起動しました")
 
     try:
+        print("② コマンド同期開始")
         synced = await bot.tree.sync()
-        print(f"コマンド同期完了: {len(synced)}個")
+        print(f"③ コマンド同期完了: {len(synced)}個")
 
     except Exception as e:
         print(f"同期エラー: {e}")
-
-
+        
 # =========================
 # メッセージ監視・通知
 # =========================
