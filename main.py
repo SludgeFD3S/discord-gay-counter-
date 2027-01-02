@@ -287,7 +287,25 @@ def get_configured_guilds():
 
     return result
 
+# =========================
+# カウント対象チャンネル判定
+# =========================
 
+def is_count_channel(guild_id, channel_id):
+
+    with lock:
+        result = db.execute("""
+            SELECT 1
+            FROM count_channels
+            WHERE guild_id = ?
+            AND channel_id = ?
+        """, (
+            str(guild_id),
+            str(channel_id)
+        )).fetchone()
+
+    return result is not None
+    
 # =========================
 # Discord Bot
 # =========================
