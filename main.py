@@ -24,6 +24,9 @@ if not TOKEN:
 
 JST = ZoneInfo("Asia/Tokyo")
 
+# 2027年1月1日から集計
+COUNT_START = datetime(2027, 1, 1, tzinfo=JST).isoformat()
+
 PATTERN = re.compile(
     r"ゲイ|げ[\s\S]*?い|ゲー|gay",
     re.IGNORECASE
@@ -143,28 +146,35 @@ def get_count(guild_id, user_id):
 
     with lock:
         result = db.execute("""
-            SELECT count
-            FROM counts
+            SELECT COALESCE(SUM(amount), 0)
+            FROM events
             WHERE guild_id = ?
             AND user_id = ?
+            AND counted_at >= ?
         """, (
             str(guild_id),
-            str(user_id)
+            str(user_id),
+            COUNT_START
         )).fetchone()
 
-    return result[0] if result else 0
+    return result[0]
 
 
 def get_ranking(guild_id):
 
     with lock:
         return db.execute("""
-            SELECT username, count
-            FROM counts
+            SELECT user_id, MAX(username), SUM(amount) AS total
+            FROM events
             WHERE guild_id = ?
-            ORDER BY count DESC
+            AND counted_at >= ?
+            GROUP BY user_id
+            ORDER BY total DESC
             LIMIT 10
-        """, (str(guild_id),)).fetchall()
+        """, (
+            str(guild_id),
+            COUNT_START
+        )).fetchall()
 
 
 def get_period_count(guild_id, user_id, period):
@@ -174,6 +184,7 @@ def get_period_count(guild_id, user_id, period):
     if period == "daily":
 
         start = now.strftime("%Y-%m-%d") + "T00:00:00"
+
         end = now.strftime("%Y-%m-%d") + "T23:59:59.999999"
 
     else:
@@ -205,7 +216,7 @@ def get_period_count(guild_id, user_id, period):
         """, (
             str(guild_id),
             str(user_id),
-            start,
+            max(start, COUNT_START),
             end
         )).fetchone()
 
@@ -213,12 +224,12 @@ def get_period_count(guild_id, user_id, period):
 
 
 # =========================
-# サイレントモード確認
+# 個人別サイレントモード
 # =========================
 
-def get_silent_mode(guild_id):
+def get_silent_mode(guild_id, user_id):
 
-    key = f"silent_mode:{guild_id}"
+    key = f"silent_mode:{guild_id}:{user_id}"
 
     with lock:
         result = db.execute("""
@@ -236,6 +247,8 @@ def get_silent_mode(guild_id):
 
 def get_period_ranking(guild_id, start, end):
 
+    effective_start = max(start.isoformat(), COUNT_START)
+
     with lock:
         return db.execute("""
             SELECT user_id, MAX(username), SUM(amount) AS total
@@ -248,7 +261,7 @@ def get_period_ranking(guild_id, start, end):
             LIMIT 10
         """, (
             str(guild_id),
-            start.isoformat(),
+            effective_start,
             end.isoformat()
         )).fetchall()
 
@@ -348,17 +361,17 @@ async def setrankingchannel(interaction: discord.Interaction):
 
 
 # =========================
-# サイレントモード ON
+# 個人サイレントモード ON
 # =========================
 
 @bot.tree.command(
     name="gaysilent",
-    description="サイレントモードをONにする"
+    description="自分のサイレントモードをONにする"
 )
 @app_commands.guild_only()
 async def gaysilent(interaction: discord.Interaction):
 
-    key = f"silent_mode:{interaction.guild_id}"
+    key = f"silent_mode:{interaction.guild_id}:{interaction.user.id}"
 
     with lock:
         db.execute("""
@@ -371,24 +384,24 @@ async def gaysilent(interaction: discord.Interaction):
         db.commit()
 
     await interaction.response.send_message(
-        "🔕 サイレントモードをONにしました。\n"
-        "カウントは継続しますが、Botの通知を停止します。",
+        "🔕 あなたのサイレントモードをONにしました。\n"
+        "あなたへのBot通知は停止しますが、カウントは継続します。",
         ephemeral=True
     )
 
 
 # =========================
-# サイレントモード OFF
+# 個人サイレントモード OFF
 # =========================
 
 @bot.tree.command(
     name="gayunsilent",
-    description="サイレントモードを解除する"
+    description="自分のサイレントモードを解除する"
 )
 @app_commands.guild_only()
 async def gayunsilent(interaction: discord.Interaction):
 
-    key = f"silent_mode:{interaction.guild_id}"
+    key = f"silent_mode:{interaction.guild_id}:{interaction.user.id}"
 
     with lock:
         db.execute("""
@@ -401,8 +414,8 @@ async def gayunsilent(interaction: discord.Interaction):
         db.commit()
 
     await interaction.response.send_message(
-        "🔔 サイレントモードを解除しました。\n"
-        "通常どおり通知を再開します。",
+        "🔔 あなたのサイレントモードを解除しました。\n"
+        "通常どおりBot通知を再開します。",
         ephemeral=True
     )
 
@@ -627,8 +640,11 @@ async def on_message(message):
             message.author.id
         )
 
-        # サイレントモード中は返信しない
-        if not get_silent_mode(message.guild.id):
+        # 投稿者本人がサイレント中でなければ返信
+        if not get_silent_mode(
+            message.guild.id,
+            message.author.id
+        ):
 
             await message.reply(
                 f"🌈 **ゲイ🫵**\n"
@@ -655,8 +671,11 @@ async def on_message(message):
                 member.id
             )
 
-            # サイレントモード中は通知しない
-            if not get_silent_mode(message.guild.id):
+            # メンションされた本人がサイレント中でなければ通知
+            if not get_silent_mode(
+                message.guild.id,
+                member.id
+            ):
 
                 await message.channel.send(
                     f"🌈 {member.mention} さんも +{amount}回！\n"
@@ -689,7 +708,7 @@ async def gaycount(interaction: discord.Interaction):
     )
 
     embed.add_field(
-        name="累計回数",
+        name="累計回数（2027年1月1日以降）",
         value=f"**{count}回**",
         inline=False
     )
@@ -703,7 +722,7 @@ async def gaycount(interaction: discord.Interaction):
 
 @bot.tree.command(
     name="gayranking",
-    description="ゲイランキングTOP10"
+    description="2027年1月1日以降のゲイランキングTOP10"
 )
 @app_commands.guild_only()
 async def gayranking(interaction: discord.Interaction):
@@ -719,7 +738,7 @@ async def gayranking(interaction: discord.Interaction):
     medals = ["🥇", "🥈", "🥉"]
     lines = []
 
-    for i, (username, count) in enumerate(ranking):
+    for i, (user_id, username, count) in enumerate(ranking):
 
         medal = medals[i] if i < 3 else f"{i + 1}位"
 
@@ -732,6 +751,8 @@ async def gayranking(interaction: discord.Interaction):
         description="\n".join(lines),
         color=discord.Color.gold()
     )
+
+    embed.set_footer(text="集計開始：2027年1月1日")
 
     await interaction.response.send_message(embed=embed)
 
