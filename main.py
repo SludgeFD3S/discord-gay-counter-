@@ -115,6 +115,15 @@ def get_count(user_id):
 
 
 def get_ranking():
+    with lock:
+        return db.execute("""
+            SELECT username, count
+            FROM counts
+            ORDER BY count DESC
+            LIMIT 10
+        """).fetchall()
+
+
 def get_period_ranking(start, end):
     with lock:
         return db.execute("""
@@ -135,6 +144,8 @@ def get_ranking_channel():
             FROM bot_settings
             WHERE key = 'ranking_channel'
         """).fetchone()
+
+    return int(result[0]) if result else None
 
     return int(result[0]) if result else None
     with lock:
