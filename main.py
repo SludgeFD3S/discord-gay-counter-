@@ -515,8 +515,9 @@ async def before_automatic_ranking():
 async def on_ready():
 
     print("① on_ready開始")
-
     print(f"Bot起動完了: {bot.user}")
+    print(f"接続状態: {bot.is_ready()}")
+    print(f"接続サーバー数: {len(bot.guilds)}")
 
     if not automatic_ranking.is_running():
         automatic_ranking.start()
@@ -528,7 +529,7 @@ async def on_ready():
         print(f"③ コマンド同期完了: {len(synced)}個")
 
     except Exception as e:
-        print(f"同期エラー: {e}")
+        print(f"同期エラー: {repr(e)}")
         
 # =========================
 # メッセージ監視・通知
