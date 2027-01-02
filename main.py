@@ -514,6 +514,7 @@ async def before_automatic_ranking():
 @bot.event
 async def on_ready():
 
+    print("===== ON_READY 実行確認 =====")
     print(f"Bot起動完了: {bot.user}")
 
     if not automatic_ranking.is_running():
