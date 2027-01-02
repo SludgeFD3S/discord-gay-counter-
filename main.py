@@ -542,6 +542,14 @@ async def on_message(message):
     if message.guild is None:
         return
 
+    # 登録されていないチャンネルはカウントしない
+    if not is_count_channel(
+        message.guild.id,
+        message.channel.id
+    ):
+        await bot.process_commands(message)
+        return
+
     matches = PATTERN.findall(message.content)
     amount = len(matches)
 
