@@ -562,6 +562,8 @@ async def on_ready():
 @bot.event
 async def on_message(message):
 
+print("===== メッセージ受信確認 =====")
+    
     if message.author.bot:
         return
 
