@@ -3,11 +3,10 @@ import re
 import asyncio
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, time as dt_time
 from zoneinfo import ZoneInfo
 
-import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 from discord import app_commands
 from flask import Flask
 
@@ -64,7 +63,21 @@ with lock:
     """)
 
     db.commit()
+    # 自動ランキングの投稿先設定
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS bot_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+    """)
 
+    # 自動ランキングの投稿済み記録
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS auto_ranking_posts (
+            period_key TEXT PRIMARY KEY,
+            posted_at TEXT
+        )
+    """)
 
 # =========================
 # カウント処理
@@ -102,6 +115,28 @@ def get_count(user_id):
 
 
 def get_ranking():
+def get_period_ranking(start, end):
+    with lock:
+        return db.execute("""
+            SELECT user_id, username, SUM(amount) AS total
+            FROM events
+            WHERE counted_at >= ?
+            AND counted_at < ?
+            GROUP BY user_id
+            ORDER BY total DESC
+            LIMIT 10
+        """, (start.isoformat(), end.isoformat())).fetchall()
+
+
+def get_ranking_channel():
+    with lock:
+        result = db.execute("""
+            SELECT value
+            FROM bot_settings
+            WHERE key = 'ranking_channel'
+        """).fetchone()
+
+    return int(result[0]) if result else None
     with lock:
         return db.execute("""
             SELECT username, count
@@ -158,11 +193,196 @@ bot = commands.Bot(
     command_prefix="!",
     intents=intents
 )
+# =========================
+# 自動ランキング投稿先設定
+# =========================
 
+@bot.tree.command(
+    name="setrankingchannel",
+    description="このチャンネルを自動ランキングの投稿先に設定"
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def setrankingchannel(interaction: discord.Interaction):
+
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message(
+            "テキストチャンネルで実行してください。",
+            ephemeral=True
+        )
+        return
+
+    with lock:
+        db.execute("""
+            INSERT INTO bot_settings (key, value)
+            VALUES ('ranking_channel', ?)
+            ON CONFLICT(key)
+            DO UPDATE SET value = excluded.value
+        """, (str(interaction.channel.id),))
+
+        db.commit()
+
+    await interaction.response.send_message(
+        f"✅ 自動ランキングの投稿先を {interaction.channel.mention} に設定しました！",
+        ephemeral=True
+    )
+# =========================
+# 自動ランキング投稿
+# =========================
+
+async def send_auto_ranking(period_key, title, start, end):
+
+    channel_id = get_ranking_channel()
+
+    if not channel_id:
+        print("自動ランキング：投稿先が未設定です")
+        return
+
+    with lock:
+        already_posted = db.execute("""
+            SELECT 1 FROM auto_ranking_posts
+            WHERE period_key = ?
+        """, (period_key,)).fetchone()
+
+    if already_posted:
+        print(f"投稿済みのためスキップ：{period_key}")
+        return
+
+    channel = bot.get_channel(channel_id)
+
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(channel_id)
+        except discord.HTTPException as e:
+            print(f"投稿先の取得に失敗：{e}")
+            return
+
+    ranking = get_period_ranking(start, end)
+
+    if ranking:
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+
+        for i, (user_id, username, count) in enumerate(ranking):
+            medal = medals[i] if i < 3 else f"{i + 1}位"
+
+            lines.append(
+                f"{medal} **{username}**：{count}回"
+            )
+
+        description = "\n".join(lines)
+    else:
+        description = "この期間の記録はありませんでした。"
+
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=discord.Color.gold()
+    )
+
+    embed.set_footer(text="🌈 Discord Gay Counter")
+
+    try:
+        await channel.send(embed=embed)
+
+        with lock:
+            db.execute("""
+                INSERT OR IGNORE INTO auto_ranking_posts
+                (period_key, posted_at)
+                VALUES (?, ?)
+            """, (
+                period_key,
+                datetime.now(JST).isoformat()
+            ))
+            db.commit()
+
+        print(f"自動ランキング投稿完了：{period_key}")
+
+    except discord.HTTPException as e:
+        print(f"自動ランキング投稿エラー：{e}")
+
+
+@tasks.loop(time=dt_time(hour=0, minute=5, tzinfo=JST))
+async def automatic_ranking():
+
+    now = datetime.now(JST)
+
+    # 毎月1日：前月のランキング
+    if now.day == 1:
+
+        if now.month == 1:
+            previous_year = now.year - 1
+            previous_month = 12
+        else:
+            previous_year = now.year
+            previous_month = now.month - 1
+
+        start = datetime(
+            previous_year,
+            previous_month,
+            1,
+            tzinfo=JST
+        )
+
+        if previous_month == 12:
+            end = datetime(
+                previous_year + 1,
+                1,
+                1,
+                tzinfo=JST
+            )
+        else:
+            end = datetime(
+                previous_year,
+                previous_month + 1,
+                1,
+                tzinfo=JST
+            )
+
+        await send_auto_ranking(
+            f"monthly-{previous_year}-{previous_month:02d}",
+            f"🏆 {previous_year}年{previous_month}月 月間ゲイランキング",
+            start,
+            end
+        )
+
+    # 1月1日：前年の年間ランキング
+    if now.month == 1 and now.day == 1:
+
+        previous_year = now.year - 1
+
+        start = datetime(
+            previous_year,
+            1,
+            1,
+            tzinfo=JST
+        )
+
+        end = datetime(
+            now.year,
+            1,
+            1,
+            tzinfo=JST
+        )
+
+        await send_auto_ranking(
+            f"yearly-{previous_year}",
+            f"🏆 {previous_year}年 年間ゲイランキング",
+            start,
+            end
+        )
+
+
+@automatic_ranking.before_loop
+async def before_automatic_ranking():
+    await bot.wait_until_ready()
 
 @bot.event
 async def on_ready():
     print(f"Bot起動完了: {bot.user}")
+
+    if not automatic_ranking.is_running():
+        automatic_ranking.start()
+        print("自動ランキング機能を起動しました")
 
     try:
         synced = await bot.tree.sync()
