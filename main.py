@@ -93,13 +93,6 @@ with lock:
             value TEXT
         )
     """)
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS count_channels (
-            guild_id TEXT,
-            channel_id TEXT,
-            PRIMARY KEY (guild_id, channel_id)
-        )
-    """)
 
     # 自動ランキング投稿履歴
     db.execute("""
@@ -288,25 +281,7 @@ def get_configured_guilds():
 
     return result
 
-# =========================
-# カウント対象チャンネル判定
-# =========================
 
-def is_count_channel(guild_id, channel_id):
-
-    with lock:
-        result = db.execute("""
-            SELECT 1
-            FROM count_channels
-            WHERE guild_id = ?
-            AND channel_id = ?
-        """, (
-            str(guild_id),
-            str(channel_id)
-        )).fetchone()
-
-    return result is not None
-    
 # =========================
 # Discord Bot
 # =========================
@@ -539,23 +514,20 @@ async def before_automatic_ranking():
 @bot.event
 async def on_ready():
 
-    print("① on_ready開始")
     print(f"Bot起動完了: {bot.user}")
-    print(f"接続状態: {bot.is_ready()}")
-    print(f"接続サーバー数: {len(bot.guilds)}")
 
     if not automatic_ranking.is_running():
         automatic_ranking.start()
         print("自動ランキング機能を起動しました")
 
     try:
-        print("② コマンド同期開始")
         synced = await bot.tree.sync()
-        print(f"③ コマンド同期完了: {len(synced)}個")
+        print(f"コマンド同期完了: {len(synced)}個")
 
     except Exception as e:
-        print(f"同期エラー: {repr(e)}")
-        
+        print(f"同期エラー: {e}")
+
+
 # =========================
 # メッセージ監視・通知
 # =========================
@@ -563,21 +535,11 @@ async def on_ready():
 @bot.event
 async def on_message(message):
 
-print("===== メッセージ受信確認 =====")
-    
     if message.author.bot:
         return
 
     # サーバー外（DM）は集計しない
     if message.guild is None:
-        return
-
-    # 登録されていないチャンネルはカウントしない
-    if not is_count_channel(
-        message.guild.id,
-        message.channel.id
-    ):
-        await bot.process_commands(message)
         return
 
     matches = PATTERN.findall(message.content)
@@ -854,27 +816,17 @@ def run_http():
 # =========================
 # 起動
 # =========================
-print("===== MAIN.PY 読み込み完了 =====")
 
 async def main():
-
-    print("① main開始")
 
     threading.Thread(
         target=run_http,
         daemon=True
     ).start()
 
-    print("② Discord接続開始")
-
     async with bot:
-        try:
-            await bot.start(TOKEN)
-        except Exception as e:
-            print(f"③ Discord接続エラー: {repr(e)}")
-            raise
+        await bot.start(TOKEN)
 
 
 if __name__ == "__main__":
     asyncio.run(main())
-print("===== MAIN.PY 読み込み完了 =====")
