@@ -830,13 +830,21 @@ print("===== MAIN.PY 読み込み完了 =====")
 
 async def main():
 
+    print("① main開始")
+
     threading.Thread(
         target=run_http,
         daemon=True
     ).start()
 
+    print("② Discord接続開始")
+
     async with bot:
-        await bot.start(TOKEN)
+        try:
+            await bot.start(TOKEN)
+        except Exception as e:
+            print(f"③ Discord接続エラー: {repr(e)}")
+            raise
 
 
 if __name__ == "__main__":
