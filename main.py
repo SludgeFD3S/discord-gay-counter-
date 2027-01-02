@@ -93,7 +93,13 @@ with lock:
             value TEXT
         )
     """)
-
+db.execute("""
+    CREATE TABLE IF NOT EXISTS count_channels (
+        guild_id TEXT,
+        channel_id TEXT,
+        PRIMARY KEY (guild_id, channel_id)
+    )
+""")
     # 自動ランキング投稿履歴
     db.execute("""
         CREATE TABLE IF NOT EXISTS auto_ranking_posts (
