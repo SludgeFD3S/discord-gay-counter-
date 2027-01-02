@@ -42,7 +42,6 @@ lock = threading.Lock()
 
 with lock:
 
-    # 旧データベースを確認
     counts_columns = [
         row[1] for row in
         db.execute("PRAGMA table_info(counts)").fetchall()
@@ -53,7 +52,6 @@ with lock:
         db.execute("PRAGMA table_info(events)").fetchall()
     ]
 
-    # guild_id が存在しない旧形式なら記録をリセット
     if (
         counts_columns and "guild_id" not in counts_columns
     ) or (
@@ -63,7 +61,6 @@ with lock:
         db.execute("DROP TABLE IF EXISTS events")
         print("旧カウントデータをリセットしました")
 
-    # サーバー別カウント
     db.execute("""
         CREATE TABLE IF NOT EXISTS counts (
             guild_id TEXT,
@@ -74,7 +71,6 @@ with lock:
         )
     """)
 
-    # サーバー別履歴
     db.execute("""
         CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,7 +82,6 @@ with lock:
         )
     """)
 
-    # サーバー別設定
     db.execute("""
         CREATE TABLE IF NOT EXISTS bot_settings (
             key TEXT PRIMARY KEY,
@@ -94,7 +89,6 @@ with lock:
         )
     """)
 
-    # 自動ランキング投稿履歴
     db.execute("""
         CREATE TABLE IF NOT EXISTS auto_ranking_posts (
             period_key TEXT PRIMARY KEY,
@@ -180,7 +174,6 @@ def get_period_count(guild_id, user_id, period):
     if period == "daily":
 
         start = now.strftime("%Y-%m-%d") + "T00:00:00"
-
         end = now.strftime("%Y-%m-%d") + "T23:59:59.999999"
 
     else:
@@ -217,6 +210,24 @@ def get_period_count(guild_id, user_id, period):
         )).fetchone()
 
     return result[0]
+
+
+# =========================
+# サイレントモード確認
+# =========================
+
+def get_silent_mode(guild_id):
+
+    key = f"silent_mode:{guild_id}"
+
+    with lock:
+        result = db.execute("""
+            SELECT value
+            FROM bot_settings
+            WHERE key = ?
+        """, (key,)).fetchone()
+
+    return result[0] == "1" if result else False
 
 
 # =========================
@@ -337,6 +348,66 @@ async def setrankingchannel(interaction: discord.Interaction):
 
 
 # =========================
+# サイレントモード ON
+# =========================
+
+@bot.tree.command(
+    name="gaysilent",
+    description="サイレントモードをONにする"
+)
+@app_commands.guild_only()
+async def gaysilent(interaction: discord.Interaction):
+
+    key = f"silent_mode:{interaction.guild_id}"
+
+    with lock:
+        db.execute("""
+            INSERT INTO bot_settings (key, value)
+            VALUES (?, '1')
+            ON CONFLICT(key)
+            DO UPDATE SET value = '1'
+        """, (key,))
+
+        db.commit()
+
+    await interaction.response.send_message(
+        "🔕 サイレントモードをONにしました。\n"
+        "カウントは継続しますが、Botの通知を停止します。",
+        ephemeral=True
+    )
+
+
+# =========================
+# サイレントモード OFF
+# =========================
+
+@bot.tree.command(
+    name="gayunsilent",
+    description="サイレントモードを解除する"
+)
+@app_commands.guild_only()
+async def gayunsilent(interaction: discord.Interaction):
+
+    key = f"silent_mode:{interaction.guild_id}"
+
+    with lock:
+        db.execute("""
+            INSERT INTO bot_settings (key, value)
+            VALUES (?, '0')
+            ON CONFLICT(key)
+            DO UPDATE SET value = '0'
+        """, (key,))
+
+        db.commit()
+
+    await interaction.response.send_message(
+        "🔔 サイレントモードを解除しました。\n"
+        "通常どおり通知を再開します。",
+        ephemeral=True
+    )
+
+
+# =========================
 # 自動ランキング送信
 # =========================
 
@@ -371,7 +442,6 @@ async def send_auto_ranking(
             print(f"投稿先の取得に失敗：{e}")
             return
 
-    # サーバー別ランキング取得
     ranking = get_period_ranking(guild_id, start, end)
 
     if ranking:
@@ -463,7 +533,6 @@ async def automatic_ranking():
             tzinfo=JST
         )
 
-    # 設定済みの全サーバーに投稿
     for guild_id, channel_id in get_configured_guilds():
 
         await send_auto_ranking(
@@ -475,7 +544,6 @@ async def automatic_ranking():
             monthly_end
         )
 
-        # 1月1日は年間ランキングも投稿
         if now.month == 1:
 
             yearly_start = datetime(
@@ -538,7 +606,6 @@ async def on_message(message):
     if message.author.bot:
         return
 
-    # サーバー外（DM）は集計しない
     if message.guild is None:
         return
 
@@ -547,7 +614,7 @@ async def on_message(message):
 
     if amount > 0:
 
-        # 投稿者をサーバー単位でカウント
+        # 投稿者をカウント
         add_count(
             message.guild.id,
             message.author.id,
@@ -560,14 +627,17 @@ async def on_message(message):
             message.author.id
         )
 
-        await message.reply(
-            f"🌈 **ゲイ🫵**\n"
-            f"{message.author.display_name} さん +{amount}回！\n"
-            f"現在の累計：**{total}回**",
-            mention_author=False
-        )
+        # サイレントモード中は返信しない
+        if not get_silent_mode(message.guild.id):
 
-        # メンションされたユーザーも同じサーバーでカウント
+            await message.reply(
+                f"🌈 **ゲイ🫵**\n"
+                f"{message.author.display_name} さん +{amount}回！\n"
+                f"現在の累計：**{total}回**",
+                mention_author=False
+            )
+
+        # メンションされたユーザーもカウント
         for member in message.mentions:
 
             if member.bot:
@@ -585,10 +655,13 @@ async def on_message(message):
                 member.id
             )
 
-            await message.channel.send(
-                f"🌈 {member.mention} さんも +{amount}回！\n"
-                f"現在の累計：**{member_total}回**"
-            )
+            # サイレントモード中は通知しない
+            if not get_silent_mode(message.guild.id):
+
+                await message.channel.send(
+                    f"🌈 {member.mention} さんも +{amount}回！\n"
+                    f"現在の累計：**{member_total}回**"
+                )
 
     await bot.process_commands(message)
 
