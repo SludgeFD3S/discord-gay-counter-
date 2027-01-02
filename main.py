@@ -6,6 +6,7 @@ import threading
 from datetime import datetime, timedelta, time as dt_time
 from zoneinfo import ZoneInfo
 
+import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from flask import Flask
