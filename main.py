@@ -839,3 +839,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+print("===== MAIN.PY 読み込み完了 =====")
